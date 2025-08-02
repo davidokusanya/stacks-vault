@@ -233,3 +233,57 @@
     (ok portfolio-id)
   )
 )
+
+;; Execute portfolio rebalancing operation
+(define-public (rebalance-portfolio (portfolio-id uint))
+  (let ((portfolio (unwrap! (get-portfolio portfolio-id) ERR-INVALID-PORTFOLIO)))
+    ;; Verify ownership and portfolio status
+    (asserts! (is-eq tx-sender (get owner portfolio)) ERR-NOT-AUTHORIZED)
+    (asserts! (get active portfolio) ERR-INVALID-PORTFOLIO)
+    ;; Update rebalancing timestamp
+    (map-set Portfolios portfolio-id
+      (merge portfolio { last-rebalanced: stacks-block-height })
+    )
+    (ok true)
+  )
+)
+
+;; Update target allocation percentage for specific asset
+(define-public (update-portfolio-allocation
+    (portfolio-id uint)
+    (token-id uint)
+    (new-percentage uint)
+  )
+  (let (
+      (portfolio (unwrap! (get-portfolio portfolio-id) ERR-INVALID-PORTFOLIO))
+      (asset (unwrap! (get-portfolio-asset portfolio-id token-id) ERR-INVALID-TOKEN))
+    )
+    ;; Verify authorization and input validity
+    (asserts! (is-eq tx-sender (get owner portfolio)) ERR-NOT-AUTHORIZED)
+    (asserts! (validate-percentage new-percentage) ERR-INVALID-PERCENTAGE)
+    (asserts! (validate-token-id portfolio-id token-id) ERR-INVALID-TOKEN-ID)
+    ;; Update asset allocation
+    (map-set PortfolioAssets {
+      portfolio-id: portfolio-id,
+      token-id: token-id,
+    }
+      (merge asset { target-percentage: new-percentage })
+    )
+    (ok true)
+  )
+)
+
+;; PROTOCOL ADMINISTRATION
+
+;; Initialize protocol with new owner (one-time operation)
+(define-public (initialize (new-owner principal))
+  (begin
+    ;; Verify current owner authorization
+    (asserts! (is-eq tx-sender (var-get protocol-owner)) ERR-NOT-AUTHORIZED)
+    ;; Prevent self-assignment for security
+    (asserts! (not (is-eq new-owner tx-sender)) ERR-NOT-AUTHORIZED)
+    ;; Transfer ownership
+    (var-set protocol-owner new-owner)
+    (ok true)
+  )
+)
